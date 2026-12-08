@@ -165,7 +165,7 @@ test.describe('a deployment that grants everything', () => {
 
     const caps = await page.evaluate(() => window.hackDemo.api.capabilities());
     expect(caps, 'the granted list never reached the page').toEqual(
-      ['observe', 'input', 'appearance', 'view', 'read', 'clipboard', 'connection'],
+      ['observe', 'input', 'appearance', 'view', 'read', 'clipboard', 'connection', 'transport'],
     );
 
     // The other half of the same bar. window.sip is a plain object, so a

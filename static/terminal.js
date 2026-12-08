@@ -479,7 +479,7 @@
     // what this check does not buy.
 
     /** Every capability sip defines. An unknown name from a newer server is ignored. */
-    const CAP_ALL = ['observe', 'input', 'appearance', 'view', 'read', 'clipboard', 'connection'];
+    const CAP_ALL = ['observe', 'input', 'appearance', 'view', 'read', 'clipboard', 'connection', 'transport'];
 
     /**
      * What a deployment that configures nothing grants: the events, the grid
@@ -518,6 +518,47 @@
      */
     function need(cap) {
         if (!grants.has(cap)) throw new SipCapabilityError(cap);
+    }
+
+    /**
+     * Import the deployment's transport module, Config.ClientTransport, or
+     * return null when there is none or it cannot be used.
+     *
+     * The module sees every byte of the session both ways, so it is loaded
+     * only when the deployment granted the transport capability, and only
+     * from the page's own origin. The server refuses to start without
+     * either, so a refusal here means a page that was changed after it was
+     * served. A module that does not load is reported to the console and
+     * the page goes on over sip's own transports.
+     *
+     * The URL and the grant are read while this script parses, like the
+     * capability list, so a later script cannot point the page somewhere
+     * else.
+     */
+    const clientTransportURL = typeof sipConfig.clientTransport === 'string' ? sipConfig.clientTransport : '';
+    async function loadClientTransport() {
+        if (!clientTransportURL) return null;
+        if (!grants.has('transport')) {
+            console.warn('sip: Config.ClientTransport is set and the page does not grant the transport capability. The module was not loaded.');
+            return null;
+        }
+        let href;
+        try {
+            const u = new URL(clientTransportURL, document.baseURI);
+            if (u.origin !== location.origin) throw new Error('it is not on the origin of this page');
+            href = u.href;
+        } catch (e) {
+            console.warn('sip: the client transport URL cannot be used:', e);
+            return null;
+        }
+        try {
+            const mod = await import(href);
+            if (typeof mod.default !== 'function') throw new Error('its default export is not a function');
+            return mod.default;
+        } catch (e) {
+            console.warn('sip: the client transport module did not load:', e);
+            return null;
+        }
     }
 
     // --- Values the page hands in ----------------------------------------
@@ -1210,6 +1251,9 @@
             this.wtUrl = client.urls.wtUrl;
             this.inner = null;
             this.ready = null;
+            // The transports the deployment's module made, so the status
+            // line can tell them from sip's own by identity, not by name.
+            this.custom = new WeakSet();
         }
 
         // --- The live transport, for the status line and the browser tests --
@@ -1246,10 +1290,17 @@
             this.wantsWebTransport = preference === 'auto' || preference === 'webtransport';
             const W = window.WebTerm;
             const client = this.client;
-            if (client.webterm && client.webterm.isEngine) return this.startInEngine();
+            // The engine's network worker holds its own socket and knows
+            // nothing of the deployment's module, so a page with a module
+            // takes the path below, and the engine draws what it is written.
+            if (client.webterm && client.webterm.isEngine && !client.clientTransport) return this.startInEngine();
 
             const candidates = () => {
                 const list = [];
+                // The deployment's own transport goes first. fallback() moves
+                // on to sip's transports when it fails to start.
+                const custom = this.customTransport();
+                if (custom) list.push(custom);
                 // Fall back even when WebTransport was explicitly chosen.
                 // Chromium refuses a QUIC connection to a loopback origin with
                 // a self-signed cert hash where Firefox accepts it, so an
@@ -1280,6 +1331,33 @@
             };
             this.ready = this.inner.start(sink);
             return this.ready;
+        }
+
+        /**
+         * One transport from the deployment's module, or null. The module is
+         * called once per connection attempt, so a module that keeps state
+         * between attempts (a session to resume) keeps it at module level.
+         */
+        customTransport() {
+            const make = this.client.clientTransport;
+            if (!make) return null;
+            const client = this.client;
+            const ctx = {
+                baseURI: document.baseURI,
+                urls: { ...client.urls },
+                size: () => (client.webterm ? { cols: client.webterm.cols, rows: client.webterm.rows } : null),
+            };
+            try {
+                const t = make(ctx);
+                if (!t || typeof t.start !== 'function' || typeof t.send !== 'function' || typeof t.close !== 'function') {
+                    throw new Error('it did not return a transport with start, send and close');
+                }
+                this.custom.add(t);
+                return t;
+            } catch (e) {
+                console.warn('sip: the client transport module failed:', e);
+                return null;
+            }
         }
 
         /**
@@ -1373,6 +1451,12 @@
         /** A connection opened, the first or a reconnect. */
         opened(chosen) {
             const live = chosen && chosen.active;
+            if (live && this.custom.has(live)) {
+                this.webTransportUnavailable = false;
+                const name = String(live.name || 'custom');
+                this.client.onConnected(name, 'connected', `Connected (${name})`);
+                return;
+            }
             if (live && live.name === 'webtransport') {
                 this.webTransportUnavailable = false;
                 this.client.onConnected('WebTransport (QUIC)', 'webtransport', 'Connected (QUIC)');
@@ -1407,6 +1491,8 @@
             // The vtgl renderer provider, set only when the renderer is vtgl.
             this.vtgl = null;
             this.connection = null;
+            // The deployment's transport module's default export, or null.
+            this.clientTransport = null;
             this.connected = false;
             this.readOnly = false;
             // The OSC 22 pointer shape state. Built once the terminal exists,
@@ -1687,6 +1773,9 @@
             this.statusEl = document.getElementById('connection-status');
             this.statusTextEl = document.getElementById('status-text');
             this.updateStatus('connecting', 'Initializing terminal...');
+
+            // Before anything connects, so the first attempt already has it.
+            this.clientTransport = await loadClientTransport();
 
             // A page sip did not write may not have the element the terminal
             // opens into. Say so on the screen and in the console: the failure

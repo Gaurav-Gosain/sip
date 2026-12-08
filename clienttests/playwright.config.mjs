@@ -34,6 +34,12 @@ export const HACK_URL = `http://localhost:${HACK_PORT}`;
 export const CTRLV_PORT = String(Number(PORT) + 30);
 export const CTRLV_URL = `http://localhost:${CTRLV_PORT}`;
 
+// A fifth, from examples/transport: a deployment with a transport module of
+// its own, Config.ClientTransport. transport.spec.mjs reads it and the default
+// server above.
+export const TRANSPORT_PORT = String(Number(PORT) + 40);
+export const TRANSPORT_URL = `http://localhost:${TRANSPORT_PORT}`;
+
 export default defineConfig({
   testDir: '.',
   testMatch: /.*\.spec\.mjs/,
@@ -134,6 +140,15 @@ export default defineConfig({
     command: `go run ./examples/hackable -p ${HACK_PORT}`,
     cwd: '..',
     url: HACK_URL,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    stdout: 'ignore',
+    stderr: 'pipe',
+  }, {
+    // The same shell, behind a transport module that answers in the page.
+    command: `go run ./examples/transport -p ${TRANSPORT_PORT}`,
+    cwd: '..',
+    url: TRANSPORT_URL,
     reuseExistingServer: false,
     timeout: 120_000,
     stdout: 'ignore',

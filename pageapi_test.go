@@ -210,3 +210,71 @@ func TestClientMouseCursorsMatchGo(t *testing.T) {
 		t.Error("ASSERTION: MOUSE_CURSORS no longer derives from POINTER_SHAPES, so the two lists can drift")
 	}
 }
+
+// TestClientTransportNeedsTheGrant pins the startup refusals for
+// Config.ClientTransport: a module the page API does not grant, and one that
+// leaves the page's origin. Both would be dropped by the client, which reads
+// as sip ignoring the option.
+func TestClientTransportNeedsTheGrant(t *testing.T) {
+	grant := PageAPI{Grant: []Capability{CapTransport}}
+	for _, tc := range []struct {
+		ref  string
+		api  PageAPI
+		want string
+	}{
+		{"", PageAPI{}, ""},
+		{"static/t.js", grant, ""},
+		{"/trp/sip-transport.js", grant, ""},
+		{"static/t.js?v=2", grant, ""},
+		{"static/t.js", PageAPI{}, "does not grant"},
+		{"static/t.js", PageAPI{Grant: AllCapabilities(), Revoke: []Capability{CapTransport}}, "does not grant"},
+		{"https://cdn.example.com/t.js", grant, "not a path"},
+		{"//cdn.example.com/t.js", grant, "not a path"},
+		{"\\\\cdn.example.com/t.js", grant, "not a path"},
+		{"javascript:alert(1)", grant, "not a path"},
+		{"data:text/javascript,1", grant, "not a path"},
+		{" static/t.js", grant, "not a path"},
+		{"static/t.js\n", grant, "not a path"},
+	} {
+		err := validateClientTransport(tc.ref, tc.api)
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("ASSERTION: %q was refused: %v", tc.ref, err)
+		case tc.want != "" && err == nil:
+			t.Errorf("ASSERTION: %q was accepted, want a refusal with %q", tc.ref, tc.want)
+		case tc.want != "" && !strings.Contains(err.Error(), tc.want):
+			t.Errorf("ASSERTION: %q: the refusal %q does not say %q", tc.ref, err, tc.want)
+		}
+	}
+
+	// The server refuses to start on it, not only the helper.
+	s := &httpServer{config: Config{Host: "localhost", ClientTransport: "static/t.js"}}
+	if err := s.validateConfig(); err == nil || !strings.Contains(err.Error(), "CapTransport") {
+		t.Fatalf("ASSERTION: validateConfig took a ClientTransport with no grant: %v", err)
+	}
+}
+
+// TestRenderIndexClientTransport pins that the module URL reaches the page
+// only when it is set, so a deployment with none serves the page it did.
+func TestRenderIndexClientTransport(t *testing.T) {
+	with := &httpServer{config: Config{ClientTransport: "static/t.js", PageAPI: PageAPI{Grant: []Capability{CapTransport}}}}
+	got := string(with.renderIndex([]byte("<head>{{FONT_FACE_EXTRA}}</head>")))
+	if want := `"clientTransport":"static/t.js"`; !strings.Contains(got, want) {
+		t.Fatalf("ASSERTION: the page has no %s: %s", want, got)
+	}
+	if want := `"transport"`; !strings.Contains(got, want) {
+		t.Fatalf("ASSERTION: the page does not grant the transport capability: %s", got)
+	}
+	plain := &httpServer{config: Config{}}
+	if body := string(plain.renderIndex([]byte("<head>{{FONT_FACE_EXTRA}}</head>"))); strings.Contains(body, "clientTransport") {
+		t.Fatalf("ASSERTION: a page with no ClientTransport names one: %s", body)
+	}
+}
+
+// TestTransportIsNotADefault pins that no deployment gains the transport
+// capability by upgrading sip.
+func TestTransportIsNotADefault(t *testing.T) {
+	if (PageAPI{}).granted(CapTransport) {
+		t.Fatal("ASSERTION: the default page API grants the transport capability")
+	}
+}
