@@ -316,6 +316,11 @@ including the part a capability list cannot do.
 `examples/hackable` is all of it in one file, and `docs/extending.md` argues
 each option and says what is deliberately missing.
 
+`Config.ClientTransport` names a module of the deployment that carries the
+session in place of WebTransport and WebSocket, which stay as the fallback. The
+module sees every byte both ways, so it needs `CapTransport`, which is off by
+default. `examples/transport` shows one.
+
 ## Phones
 
 A phone keyboard has no Escape, no Tab, no Ctrl and no arrows, which is most of

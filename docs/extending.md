@@ -128,6 +128,7 @@ revoke everything and the page gets nothing.
 | `CapRead` | Read the selection, and search what the program printed. | off |
 | `CapClipboard` | Copy the selection to the system clipboard. | off |
 | `CapConnection` | End the session and start a new one. | off |
+| `CapTransport` | Load `Config.ClientTransport`, which sees every byte of the session. | off |
 
 **The default is `CapObserve` and `CapInput`, and it is exactly what
 `window.sip` granted before this option existed.** A deployment that upgrades
@@ -409,6 +410,53 @@ whose check is a race.
 names are sip's own. They are readable, they are what sip's own browser tests
 use, and they change without notice. Read them for a one-off, never for
 something you have to keep running.
+
+## Config.ClientTransport
+
+A deployment can carry the session over a transport of its own: a relay, a
+protocol the server already speaks, a fake for a test. `Config.ClientTransport`
+is the URL of an ES module on the page's own origin, usually a file in
+`Config.StaticFS` or a path that a route serves.
+
+```go
+cfg.StaticFS = files // holds my-transport.js
+cfg.ClientTransport = "static/my-transport.js"
+cfg.PageAPI.Grant = []sip.Capability{sip.CapTransport}
+```
+
+The page imports the module before it connects. Its default export takes a
+context and returns a webterm transport:
+
+```js
+export default function transport(ctx) {
+    return {
+        name: 'relay',          // the status line says "Connected (relay)"
+        async start(sink) {},   // resolve when open, throw to fall back
+        send(msg) {},           // one sip message: '0' input, '2' resize, '3' ping
+        close() {},
+    };
+}
+```
+
+`sink.data(msg)` hands the page one message from the server: `'1'` and the
+output bytes, `'5'` a title, `'7'` the end of the session, as
+`handlers.go` defines them. `sink.closed(err)` reports a drop, and the page
+calls the function again for the next attempt, so a module that resumes a
+session keeps that state at module level. The context has `baseURI`, `urls`
+(sip's own endpoints) and `size()`, the grid size.
+
+The module goes first in the list, before WebTransport and WebSocket. When its
+`start` throws, the page falls back to them. The worker engine uses the module
+too: with a module set, the page owns the connection and the engine draws what
+it is written.
+
+**The module sees every byte of the session both ways**, what the program
+prints and what the user types. That is why it needs `CapTransport`, which is
+off by default. sip refuses to start with a `ClientTransport` and no grant,
+and with a URL that names another origin. A deployment that sets no module
+loads none, and its page is byte for byte what it was.
+
+`examples/transport` is a working one: a module that echoes what is typed.
 
 ## Config.StaticFS
 

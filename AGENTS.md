@@ -135,8 +135,10 @@ sip/
 │                           # TTFs in fonts/ at the repo root, which are not embedded
 ├── examples/simple/        # Counter example (Bubble Tea mode)
 ├── examples/appearance/    # Config.Appearance in one file; the appearance suite drives it
-└── examples/hackable/      # ExtraCSS/ExtraJS/StaticFS/Routes/PageAPI in one file;
-                            # extend.spec.mjs and pageapi.spec.mjs drive it
+├── examples/hackable/      # ExtraCSS/ExtraJS/StaticFS/Routes/PageAPI in one file;
+│                           # extend.spec.mjs and pageapi.spec.mjs drive it
+└── examples/transport/     # Config.ClientTransport: a module that echoes in the
+                            # page; transport.spec.mjs drives it
 ```
 
 ## Architecture
@@ -701,6 +703,7 @@ type Config struct {
     Appearance                                 Appearance     // palette, cursors, chrome
     ExtraCSS, ExtraJS                          string         // added to the page, upgrade-safe
     PageAPI                                    PageAPI        // what window.sip lets a page script do
+    ClientTransport                            string         // a module that carries the session (needs CapTransport)
     StaticFS                                   fs.FS          // replaces client files, name by name
     Routes                                     []Route        // the deployment's own URLs
     AutoTLS                                    bool           // serve from sip's managed cert

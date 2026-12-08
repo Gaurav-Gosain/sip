@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -380,6 +381,9 @@ func (s *httpServer) validateConfig() error {
 	if err := s.config.PageAPI.Validate(); err != nil {
 		return err
 	}
+	if err := validateClientTransport(s.config.ClientTransport, s.config.PageAPI); err != nil {
+		return err
+	}
 	for _, a := range s.config.FrameAncestors {
 		if a = strings.TrimSpace(a); a == "" || strings.ContainsAny(a, " \t;,\r\n") {
 			return fmt.Errorf("FrameAncestors entry %q is not one origin. Give one origin per entry, such as https://app.example.com", a)
@@ -504,6 +508,29 @@ func (s *httpServer) setFrameHeaders(h http.Header) {
 	}
 }
 
+// validateClientTransport refuses a ClientTransport that would leave the
+// page's origin, and one the page API does not grant.
+//
+// Both refusals are at startup for the reason PageAPI.Validate gives: the
+// client would drop the module and fall back to WebSocket, and that reads
+// exactly like sip ignoring the option.
+func validateClientTransport(ref string, api PageAPI) error {
+	if ref == "" {
+		return nil
+	}
+	if strings.TrimSpace(ref) != ref || strings.ContainsAny(ref, "\\\r\n\t") || strings.HasPrefix(ref, "//") {
+		return fmt.Errorf("ClientTransport %q is not a path on this server. Give a path such as static/transport.js", ref)
+	}
+	u, err := url.Parse(ref)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Path == "" {
+		return fmt.Errorf("ClientTransport %q is not a path on this server. Give a path such as static/transport.js", ref)
+	}
+	if !api.granted(CapTransport) {
+		return fmt.Errorf("ClientTransport is set and PageAPI does not grant %q. The module sees every byte of the session, so grant it on purpose: add sip.CapTransport to PageAPI.Grant", string(CapTransport))
+	}
+	return nil
+}
+
 // renderIndex injects per-deployment client config into the index HTML.
 // The {{FONT_FACE_EXTRA}} placeholder is replaced with an additional
 // @font-face rule + a window.__sipConfig blob carrying the custom family,
@@ -566,6 +593,11 @@ func (s *httpServer) renderIndex(data []byte) []byte {
 	// program being served.
 	if caps := s.config.PageAPI.clientOptions(); caps != nil {
 		cfg["pageAPI"] = caps
+	}
+	// The deployment's transport module, only when it has one, so a page
+	// with none stays byte for byte what it was.
+	if s.config.ClientTransport != "" {
+		cfg["clientTransport"] = s.config.ClientTransport
 	}
 
 	// The deployment's own stylesheet and script. They go last in the

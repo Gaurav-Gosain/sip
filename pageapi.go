@@ -67,13 +67,23 @@ const (
 	// A reconnect ends the running session and starts a new one. The
 	// program the user was running dies with it.
 	CapConnection Capability = "connection"
+
+	// CapTransport lets the page load Config.ClientTransport, a module of
+	// the deployment's that carries the session in place of sip's own
+	// transports.
+	//
+	// That module sees every byte of the session both ways: what the
+	// program prints and what the user types. It is a capability of its own
+	// so that a deployment grants it on purpose. sip refuses to start with a
+	// ClientTransport and no CapTransport.
+	CapTransport Capability = "transport"
 )
 
 // allCapabilities is every capability, in the order they are emitted to the
 // page and printed in an error. A fixed order keeps the page's list, and the
 // tests that pin it, stable.
 var allCapabilities = []Capability{
-	CapObserve, CapInput, CapAppearance, CapView, CapRead, CapClipboard, CapConnection,
+	CapObserve, CapInput, CapAppearance, CapView, CapRead, CapClipboard, CapConnection, CapTransport,
 }
 
 // defaultCapabilities is what a deployment that configures nothing grants.
@@ -202,6 +212,16 @@ func (p PageAPI) isDefault() bool {
 		}
 	}
 	return true
+}
+
+// granted reports whether the resolved set holds c.
+func (p PageAPI) granted(c Capability) bool {
+	for _, g := range p.resolve() {
+		if g == c {
+			return true
+		}
+	}
+	return false
 }
 
 // clientOptions returns the capability names for the page, or nil when the

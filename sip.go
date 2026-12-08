@@ -280,6 +280,23 @@ type Config struct {
 	// capability at a time. See PageAPI and docs/extending.md.
 	PageAPI PageAPI
 
+	// ClientTransport is the URL of an ES module of this deployment that
+	// carries the session in place of sip's own transports. Empty, the
+	// default, uses WebTransport and WebSocket only, and the page loads
+	// no module.
+	//
+	// The URL is resolved against the page and must stay on its origin:
+	// "static/my-transport.js" for a file in StaticFS, or a path that a
+	// Route serves. The module's default export is a function that takes a
+	// context and returns a webterm transport, {name, start, send, close},
+	// that carries sip's messages. The page tries it first, before
+	// WebTransport and WebSocket, so a module that cannot connect falls
+	// back to them. See docs/extending.md.
+	//
+	// The module sees every byte of the session both ways, so PageAPI must
+	// grant CapTransport. sip refuses to start when it does not.
+	ClientTransport string
+
 	// StaticFS replaces client files one at a time. A name in it wins over
 	// sip's own copy, and a name missing from it falls through, so
 	// replacing one stylesheet does not mean vendoring the rest.
