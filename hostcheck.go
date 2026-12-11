@@ -26,7 +26,8 @@ import (
 // rebinding page could use.
 //
 // anyIP lets every IP address through. It is set on an unspecified bind
-// (0.0.0.0, ::), which answers on loopback and on the network. A rebinding
+// (0.0.0.0, ::), which answers on loopback and on the network, and on a bind
+// to one network address. A rebinding
 // page always sends a DNS name in Host: an origin that is an IP address has
 // no name to rebind. So a browser that opens the server by its LAN address
 // still works, and a rebinding page is still refused.
@@ -53,9 +54,11 @@ func hostCheckMiddleware(allowed []string, anyIP bool) ConnectMiddleware {
 // The check runs on a loopback bind, which is the bind DNS rebinding
 // reaches, whatever the TLS and the auth.
 //
-// An unspecified bind listens on loopback too. People open it by machine
-// names (myhost.local, a Tailscale name) that sip cannot list, so it is
-// checked only where nothing else stops a rebinding page:
+// A bind to every interface or to one network address is reachable from
+// a browser on that network, and a rebinding page can point its name at
+// that address. People open it by machine names (myhost.local, a Tailscale
+// name) that sip cannot list, so it is checked only where nothing else
+// stops a rebinding page:
 //   - With TLS, the rebound name is not in the certificate, so the browser
 //     fails the handshake.
 //   - With a password, the page does not know it. A user name alone is
@@ -69,9 +72,7 @@ func (s *httpServer) hostCheckEnabled() bool {
 		return false
 	}
 	switch s.bind {
-	case bindNetwork:
-		return false
-	case bindUnspecified:
+	case bindNetwork, bindUnspecified:
 		return !s.mainTLSEnabled() && s.config.BasicPassword == ""
 	}
 	return true
@@ -84,7 +85,7 @@ func (s *httpServer) hostGuard() ConnectMiddleware {
 	if !s.hostCheckEnabled() {
 		return nil
 	}
-	return hostCheckMiddleware(s.allowedHosts(), s.bind == bindUnspecified)
+	return hostCheckMiddleware(s.allowedHosts(), s.bind == bindUnspecified || s.bind == bindNetwork)
 }
 
 // allowedHosts is the Host allowlist for the handshake: localhost, the bind
