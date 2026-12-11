@@ -103,9 +103,9 @@ func TestResolveBindHost(t *testing.T) {
 }
 
 // TestHostGuard is the Host check for each kind of bind. A loopback bind
-// keeps its rules. An unspecified bind checks too, and lets every IP
-// address through, because a rebinding page always sends a name. A bind to
-// one network address is not checked.
+// keeps its rules. An unspecified bind and a bind to one network address
+// check too, and let every IP address through, because a rebinding page
+// always sends a name. Neither checks with TLS or a password.
 func TestHostGuard(t *testing.T) {
 	type tc struct {
 		bind, header string
@@ -176,10 +176,21 @@ func TestHostGuard(t *testing.T) {
 	cases = append(cases,
 		tc{bind: "LOCALHOST", header: "LOCALHOST:7681", want: true},
 		tc{bind: "arch-btw", header: "arch-btw:7681", want: true},
-		tc{bind: "192.0.2.10", header: "evil.example", want: true},
-		tc{bind: "fe80::1%eth0", header: "evil.example", want: true},
-		tc{bind: "lanname", header: "evil.example", want: true},
+		tc{bind: "lanname", header: "lanname:7681", want: true},
 	)
+	// A bind to one network address with no TLS and no password: a page
+	// that points its name at the address must be refused, and the address
+	// itself must still open.
+	for _, bind := range []string{"192.0.2.10", "fe80::1%eth0", "lanname"} {
+		cases = append(cases,
+			tc{bind: bind, header: "evil.example", want: false},
+			tc{bind: bind, header: "evil.example:7681", userOnly: true, want: false},
+			tc{bind: bind, header: "192.0.2.10:7681", want: true},
+			tc{bind: bind, header: "[fd00::20]:7681", want: true},
+			tc{bind: bind, header: "evil.example", password: true, want: true},
+			tc{bind: bind, header: "evil.example", tls: true, want: true},
+		)
+	}
 
 	for _, c := range cases {
 		s := &httpServer{
