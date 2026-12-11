@@ -246,6 +246,14 @@ func CreateManagedCert(opts CertOptions) (*ManagedCert, error) {
 		// warning on a phone for good.
 		IsCA:                  true,
 		BasicConstraintsValid: true,
+		// The CA may sign nothing below it and nothing outside its own
+		// names. Once a phone trusts it, a leaked key then reaches only
+		// this machine's names and addresses, not every site.
+		MaxPathLen:                  0,
+		MaxPathLenZero:              true,
+		PermittedDNSDomainsCritical: true,
+		PermittedDNSDomains:         permittedDomains(dnsNames),
+		PermittedIPRanges:           permittedRanges(ips),
 	}
 
 	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &priv.PublicKey, priv)
@@ -426,6 +434,33 @@ func certSANs(bindHost string, extra []string) (dnsNames []string, ips []net.IP)
 		ips = append(ips, ipSet[k])
 	}
 	return dnsNames, ips
+}
+
+// permittedDomains is the DNS name constraint for the names. A constraint
+// list with no entry permits every name, so an empty list gets the reserved
+// .invalid domain, which no real host has.
+func permittedDomains(names []string) []string {
+	if len(names) == 0 {
+		return []string{"invalid"}
+	}
+	return names
+}
+
+// permittedRanges is the IP constraint for the addresses: one host range per
+// address. As for names, an empty list gets an address no host uses.
+func permittedRanges(ips []net.IP) []*net.IPNet {
+	if len(ips) == 0 {
+		return []*net.IPNet{{IP: net.IPv4zero.To4(), Mask: net.CIDRMask(32, 32)}}
+	}
+	out := make([]*net.IPNet, 0, len(ips))
+	for _, ip := range ips {
+		if v4 := ip.To4(); v4 != nil {
+			out = append(out, &net.IPNet{IP: v4, Mask: net.CIDRMask(32, 32)})
+			continue
+		}
+		out = append(out, &net.IPNet{IP: ip.To16(), Mask: net.CIDRMask(128, 128)})
+	}
+	return out
 }
 
 // localIPs lists the addresses another device on the network could reach this

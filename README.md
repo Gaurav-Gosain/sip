@@ -475,6 +475,11 @@ Encryption & credentials, Install a certificate, CA certificate; on iOS open the
 file, install the profile, then enable it under About, Certificate Trust
 Settings. `sip cert` prints all of this with the fingerprint to compare against.
 
+The certificate you install is a CA, because phones install only a CA. It can
+sign only for its own names and addresses, and it cannot sign another CA. A
+device that trusts it trusts nothing else because of it. Install it only on
+your own devices, and remove it from them when you stop using sip.
+
 It signs for localhost, this machine's hostname and `hostname.local`, and every
 non-loopback address on every interface, so the LAN address you actually type
 works. `--cert-host` adds names only your router's DNS knows. A certificate that
