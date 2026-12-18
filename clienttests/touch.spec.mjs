@@ -101,8 +101,8 @@ async function tapAt(page, p) {
 }
 
 /**
- * Take the focus off the terminal. The page focuses it on load, which raises
- * no keyboard, so a tap that raises one has to be seen as focus coming back.
+ * Take the focus off the terminal, so a tap that raises the keyboard has to be
+ * seen as focus coming back. The page focuses it on load.
  */
 async function blurTerminal(page) {
   await page.evaluate(() => window.sipTerm.webterm.xterm.textarea.blur());
@@ -183,6 +183,22 @@ test.describe('touch on the terminal', () => {
     expect(await keyboardState(page)).toEqual({ focused: false, open: false });
 
     // The abc key on the bar still raises it.
+    await tapAt(page, await abcKey(page));
+    expect(await keyboardState(page)).toEqual({ focused: true, open: true });
+  });
+
+  test('the first tap after load is a click, as after the abc key', async ({ page }) => {
+    // No blurTerminal here: the page left the textarea focused on load, and
+    // Chrome on Android raises the keyboard on any tap while it keeps focus.
+    await boot(page);
+    await enableMouse(page);
+    expect(await keyboardState(page)).toEqual({ focused: true, open: false });
+
+    await clearWire(page);
+    await tapAt(page, await screenCentre(page));
+    expect(sgrReports(await wireText(page))).toHaveLength(2);
+    expect(await keyboardState(page)).toEqual({ focused: false, open: false });
+
     await tapAt(page, await abcKey(page));
     expect(await keyboardState(page)).toEqual({ focused: true, open: true });
   });
