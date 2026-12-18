@@ -12,7 +12,7 @@
 // makes a fling a fling, and the compatibility events a browser synthesizes
 // from a touch it was allowed to keep.
 
-import { test, expect } from '@playwright/test';
+import { test, expect, devices } from '@playwright/test';
 
 const MSG_INPUT = 0x30;
 
@@ -120,6 +120,16 @@ function keyboardState(page) {
   }));
 }
 
+/** The centre of the key bar's hide key, in viewport pixels. */
+async function hideKey(page) {
+  return page.evaluate(() => {
+    const el = [...document.querySelectorAll('button')].find((b) => b.textContent === 'hide');
+    if (!el) throw new Error('no hide key on the bar');
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  });
+}
+
 /** The centre of the key bar's abc key, in viewport pixels. */
 async function abcKey(page) {
   return page.evaluate(() => {
@@ -127,6 +137,63 @@ async function abcKey(page) {
     if (!el) throw new Error('no abc key on the bar');
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  });
+}
+
+// The abc key from the state the page loads in: the textarea has focus and no
+// keyboard is up. iOS raises a keyboard only for a focus() called
+// synchronously inside the touch, on an element that does not have focus
+// already. A blur and a focus in the same touchend reach Safari's keyboard as
+// no change, so the blur has to land in an earlier event than the focus.
+for (const name of ['iPhone 13', 'Pixel 7']) {
+  test.describe(`the abc key on ${name}`, () => {
+    const { defaultBrowserType, ...device } = devices[name];
+    test.use(device);
+
+    test('the abc key focuses the textarea inside its touchend', async ({ page }) => {
+      await page.addInitScript(() => {
+        window.__kbTrace = [];
+        const during = () => (window.event ? window.event.type : null);
+        const { focus, blur } = HTMLElement.prototype;
+        HTMLElement.prototype.focus = function (...args) {
+          if (!(this instanceof HTMLTextAreaElement)) return focus.apply(this, args);
+          const wasFocused = document.activeElement === this;
+          const ev = during();
+          const r = focus.apply(this, args);
+          window.__kbTrace.push({ call: 'focus', during: ev, wasFocused, focused: document.activeElement === this });
+          return r;
+        };
+        HTMLElement.prototype.blur = function (...args) {
+          if (this instanceof HTMLTextAreaElement) window.__kbTrace.push({ call: 'blur', during: during() });
+          return blur.apply(this, args);
+        };
+      });
+      await boot(page);
+      // The load state: focus on the textarea, taken without a gesture.
+      await page.evaluate(() => window.sipTerm.mobile.setKeyboardOpen(false));
+      expect(await keyboardState(page)).toEqual({ focused: true, open: false });
+
+      await page.evaluate(() => { window.__kbTrace.length = 0; });
+      await tapAt(page, await abcKey(page));
+
+      const trace = await page.evaluate(() => window.__kbTrace);
+      // The focus comes off one event before the focus call.
+      expect(trace.filter((t) => t.call === 'blur')).toEqual([{ call: 'blur', during: 'touchstart' }]);
+      const focuses = trace.filter((t) => t.call === 'focus');
+      expect(focuses.length).toBeGreaterThan(0);
+      expect(focuses[0]).toEqual({ call: 'focus', during: 'touchend', wasFocused: false, focused: true });
+      expect(await keyboardState(page)).toEqual({ focused: true, open: true });
+
+      // A second tap hides it, and a third raises it again the plain way.
+      await tapAt(page, await hideKey(page));
+      expect(await keyboardState(page)).toEqual({ focused: false, open: false });
+      await page.evaluate(() => { window.__kbTrace.length = 0; });
+      await tapAt(page, await abcKey(page));
+      const again = await page.evaluate(() => window.__kbTrace);
+      expect(again.filter((t) => t.call === 'blur')).toEqual([]);
+      expect(again.find((t) => t.call === 'focus')).toEqual({ call: 'focus', during: 'touchend', wasFocused: false, focused: true });
+      expect(await keyboardState(page)).toEqual({ focused: true, open: true });
+    });
   });
 }
 

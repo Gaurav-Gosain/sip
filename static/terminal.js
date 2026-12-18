@@ -2302,7 +2302,39 @@
                 Mobile.installDraggable(toggle, { storageKey: 'sip-web-gear-pos', margin: 8 });
             }
 
+            this.holdKeyboardKey();
             this.setupTouchMouse();
+        }
+
+        /**
+         * Let the abc key raise the keyboard on iOS when the textarea already
+         * has focus.
+         *
+         * The page focuses the textarea on load, which raises no keyboard. The
+         * key bar then asks again by blurring and focusing the textarea inside
+         * the same touchend. Chrome raises the keyboard for that. Safari on iOS
+         * does not: a blur and a focus of the same element in one task reach
+         * its keyboard as no change at all, so the key did nothing until the
+         * focus had left some other way.
+         *
+         * So the focus comes off at the touchstart on the key, one event
+         * earlier. The bar's touchend then finds the textarea unfocused and
+         * focuses it plainly, still synchronously inside the gesture, which is
+         * the case both browsers raise the keyboard for. With the keyboard up
+         * nothing changes here: the touchend blurs, as before.
+         *
+         * keyboardBtn is the bar's own handle on the key. Without it this does
+         * nothing and the key works as it did.
+         */
+        holdKeyboardKey() {
+            const m = this.mobile;
+            const btn = m && m.enabled ? m.keyboardBtn : null;
+            if (!btn) return;
+            btn.addEventListener('touchstart', (ev) => {
+                const ta = this.webterm && this.webterm.xterm && this.webterm.xterm.textarea;
+                if (!ta || m.kbOpen || ev.touches.length !== 1 || document.activeElement !== ta) return;
+                ta.blur();
+            }, { passive: true });
         }
 
         /**
