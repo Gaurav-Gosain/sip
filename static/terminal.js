@@ -1408,6 +1408,7 @@
             this.vtgl = null;
             this.connection = null;
             this.connected = false;
+            this.openedOnce = false;
             this.readOnly = false;
             // The OSC 22 pointer shape state. Built once the terminal exists,
             // because it hangs off xterm's parser and its buffers.
@@ -1963,6 +1964,9 @@
 
         async connect() {
             this.updateStatus('connecting', 'Connecting...');
+            // Until this connection opens once, a retry means the server
+            // could not be reached at all, and the status line says so.
+            this.openedOnce = false;
             const conn = new SipConnection(this);
             this.connection = conn;
             // attach calls conn.start, which builds the transports.
@@ -1984,6 +1988,7 @@
         /** Called by the connection once a transport is carrying the session. */
         onConnected(name, status, text) {
             this.connected = true;
+            this.openedOnce = true;
             this.currentTransport = name;
             this.updateStatus(status, text);
             this.sendResize();
@@ -2090,11 +2095,21 @@
 
         /** A retry is scheduled. `attempt` counts from 1. */
         onRetry(attempt, delay) {
-            this.updateStatus('connecting', `Reconnecting in ${Math.round(delay / 1000)}s...`);
+            const s = Math.max(1, Math.round(delay / 1000));
+            if (!this.openedOnce) {
+                this.updateStatus('connecting', `Cannot connect. Trying again in ${s}s`);
+                return;
+            }
+            this.updateStatus('connecting', `Reconnecting in ${s}s...`);
         }
 
         /** The last retry failed. */
         onGiveUp() {
+            if (!this.openedOnce) {
+                this.updateStatus('disconnected', 'Cannot connect');
+                this.webterm.write('\x1b[31m[Cannot connect to the server. Refresh the page to try again.]\x1b[0m\r\n');
+                return;
+            }
             this.updateStatus('disconnected', 'Connection lost');
             this.webterm.write('\r\n\x1b[31m[Connection lost. Refresh to reconnect.]\x1b[0m\r\n');
         }

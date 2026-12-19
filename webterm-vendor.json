@@ -1,13 +1,13 @@
 {
   "repository": "https://github.com/Gaurav-Gosain/webterm",
-  "commit": "45eb443009edc506e8be8308fa9007740f4bb451",
+  "commit": "9d0a1b60a53aa1585c61be9c3ba8f896210f2ae7",
   "version": "0.1.0",
   "xterm": "6.1.0-beta.290",
   "vtgl": "0.0.0",
   "vtglRepository": "https://github.com/Gaurav-Gosain/vtgl",
   "vtglCommit": "7ad5e74de877ea282b892711f84417e7ce497006",
   "files": {
-    "webterm.js": "7f6847582d047590d1110f26dfbcf6b949136ea0a5778a2a786f7e0a8694a0b2",
+    "webterm.js": "ab7086304b80c5511cf9092be669ea3b3aab09101d72498da1fd94a7b6d2458c",
     "webterm-vtgl.js": "df5f67f497d84cb2f12cf40789ff5d4ed40e61cb2edb8927a843090ac69f2ecb",
     "webterm.css": "511792665738142539a8e36d1cfae86b4a62f002b672918d904ede29a2f51b75",
     "xterm.css": "4d9a1d50808997f097ccc6040a5da6f6cb06b14e5ee2402df5196a218bba838f"

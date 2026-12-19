@@ -151,3 +151,77 @@ test.describe('the vtgl renderer', () => {
     expect(await page.evaluate(() => window.sipTerm.currentRenderer)).toBe('vtgl');
   });
 });
+
+// A failed first connect and a close during a connect. These run on the
+// main-thread client, where the page owns the socket, so an init script can
+// see every socket the page makes.
+test.describe('connecting', () => {
+  test.beforeEach(({}, testInfo) => {
+    test.skip(testInfo.project.name !== 'chromium', 'the socket hooks need the page to own the socket');
+  });
+
+  /**
+   * Keep every WebSocket the page makes. The first `fail` sockets go to a
+   * port nothing listens on, so they fail to open the way a server that is
+   * down does. The first socket waits `holdMs` after it opens before the
+   * page hears of it, which keeps a connect in flight for that long.
+   */
+  function hookSockets(page, { fail = 0, holdMs = 0 } = {}) {
+    return page.addInitScript(([failN, hold]) => {
+      window.__sockets = [];
+      let failLeft = failN;
+      let holdNext = hold;
+      const Real = window.WebSocket;
+      class Hooked extends Real {
+        constructor(url, protocols) {
+          const dead = failLeft > 0;
+          if (dead) failLeft--;
+          super(dead ? 'ws://127.0.0.1:9/' : url, protocols);
+          window.__sockets.push(this);
+          if (!dead && holdNext > 0) {
+            const ms = holdNext;
+            holdNext = 0;
+            let handler = null;
+            Object.defineProperty(this, 'onopen', {
+              configurable: true,
+              get: () => handler,
+              set: (fn) => { handler = fn; },
+            });
+            this.addEventListener('open', (e) => setTimeout(() => handler?.call(this, e), ms));
+          }
+        }
+      }
+      window.WebSocket = Hooked;
+    }, [fail, holdMs]);
+  }
+
+  const openSockets = (page) => page.evaluate(() => window.__sockets.filter((s) => s.readyState === WebSocket.OPEN).length);
+
+  test('a server that is down at page load is tried again, and the page says so', async ({ page }) => {
+    await pinTransport(page, 'websocket');
+    await instrument(page);
+    await hookSockets(page, { fail: 2 });
+    await page.goto('/');
+    await expect(page.locator('#status-text')).toHaveText(/^Cannot connect\. Trying again in \d+s$/, { timeout: 10_000 });
+    await page.waitForFunction(() => window.sipTerm?.connected, null, { timeout: 15_000 });
+    expect(await page.evaluate(() => window.__sockets.length)).toBe(3);
+    expect(await page.evaluate(() => window.__connects.length)).toBe(1);
+    expect(await openSockets(page)).toBe(1);
+  });
+
+  test('a reconnect while the first connect is in flight leaves one socket open', async ({ page }) => {
+    await pinTransport(page, 'websocket');
+    await instrument(page);
+    await hookSockets(page, { holdMs: 2000 });
+    await page.goto('/');
+    await page.waitForFunction(() => window.__sockets?.length === 1 && window.sipTerm?.connection);
+    // What the settings panel's Apply does.
+    await page.evaluate(() => { void window.sipTerm.reconnect(); });
+    await page.waitForFunction(() => window.sipTerm.connected, null, { timeout: 15_000 });
+    // Past the hold, so the first socket has opened and told the page.
+    await page.waitForTimeout(3000);
+    expect(await page.evaluate(() => window.__sockets.length)).toBe(2);
+    expect(await openSockets(page), 'a socket from the old connect is still open').toBe(1);
+    expect(await page.evaluate(() => window.__connects.length)).toBe(1);
+  });
+});
