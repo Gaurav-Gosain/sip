@@ -81,13 +81,21 @@ func init() {
 	logger = newLogger(os.Stderr)
 }
 
+// writerOnly hides everything about a writer but that it can be written to.
+type writerOnly struct{ io.Writer }
+
 // newLogger builds the package logger around w.
 //
 // The log goes to files and journals as often as to a terminal, so it carries
 // no colour. charmbracelet/log v0.4 takes a termenv.Profile here, and the zero
 // value of that type is TrueColor, so passing 0 turned colour on.
+//
+// charmbracelet/log asks a terminal for its text and background colours as soon
+// as it's given one, in any program that imports this package. A terminal that
+// never answers holds that program up for 10 seconds. The logger has no use for
+// the answer, so it isn't told that w is a terminal.
 func newLogger(w io.Writer) *log.Logger {
-	l := log.NewWithOptions(w, log.Options{
+	l := log.NewWithOptions(writerOnly{w}, log.Options{
 		ReportTimestamp: true,
 		Prefix:          "sip",
 	})
