@@ -73,6 +73,7 @@
     // to arrive as several messages. 64 KiB stays well under any configured
     // limit and keeps each frame small enough not to stall the socket.
     const INPUT_CHUNK_SIZE = 64 * 1024;
+    const OPTIONS_TIMEOUT_MS = 3000;
 
     // Reserved chords worth asking the Keyboard Lock API for. Only ever
     // granted to a fullscreen document, so this does nothing outside one.
@@ -1311,12 +1312,14 @@
                     case 'giveup': client.onGiveUp(); break;
                     case 'closed': client.handleDisconnect(); break;
                     case 'message': client.handleMessage(m.bytes); break;
+                    case 'nooptions': client.startWithoutOptions(); break;
                 }
             };
             this.ready = term.connectSip({
                 wsUrl: url(client.urls.wsUrl),
                 wtUrl: this.wtUrl,
                 certHashUrl: url(client.urls.certHashUrl),
+                optionsTimeoutMs: OPTIONS_TIMEOUT_MS,
                 wantsWebTransport: this.wantsWebTransport,
                 delayMs: client.reconnectDelay,
                 factor: 1.5,
@@ -1386,7 +1389,8 @@
         /** Prefix `payload` with its message type and put it on the wire. */
         async sendMessage(type, payload) {
             // Between a drop and the reconnect there is nothing to send on.
-            if (this.closed || !this.inner || !this.client.connected) return;
+            if (this.closed || !this.inner) return;
+            if (!this.client.connected && !(this.client.handshake && type === MSG_RESIZE)) return;
 
             const body = payload || new Uint8Array(0);
             const msg = new Uint8Array(body.length + 1);
@@ -1409,6 +1413,8 @@
             this.connection = null;
             this.connected = false;
             this.openedOnce = false;
+            this.hasSession = false;
+            this.handshake = null;
             this.readOnly = false;
             // The OSC 22 pointer shape state. Built once the terminal exists,
             // because it hangs off xterm's parser and its buffers.
@@ -1730,7 +1736,7 @@
             // attached transport on their own. What is wired here is the part
             // that is sip's: the resize message, the page title and the bell.
             this.webterm.on('resize', () => {
-                if (this.connected) this.sendResize();
+                if (this.connected || this.handshake?.resizeSent) this.sendResize();
                 sipEmit('resize', { cols: this.term.cols, rows: this.term.rows });
             });
             this.webterm.on('title', title => {
@@ -1985,13 +1991,57 @@
             await this.connect();
         }
 
-        /** Called by the connection once a transport is carrying the session. */
-        onConnected(name, status, text) {
+        /**
+         * The server waits for the first resize before it creates the PTY.
+         * Drain queued xterm writes before that resize. The worker processes
+         * the handshake in the same queue as output. Keep input closed until
+         * the options tell us whether the server resumed the previous PTY.
+         * Older servers can omit the options. Treat their first output or
+         * three seconds of silence as a fresh session, whichever comes first.
+         */
+        async onConnected(name, status, text) {
+            const handshake = { name, status, text };
+            this.handshake = handshake;
+            if (this.hasSession && !this.webterm.isEngine) await this.webterm.flush();
+            if (this.handshake !== handshake) return;
+            if (!this.webterm.isEngine) {
+                handshake.timer = setTimeout(() => {
+                    if (this.handshake === handshake) this.startWithoutOptions();
+                }, OPTIONS_TIMEOUT_MS);
+            }
+            handshake.resizeSent = true;
+            this.sendResize();
+        }
+
+        startWithoutOptions() {
+            if (!this.handshake) return;
+            this.handshake.text = 'Connected without session options';
+            this.applySessionOptions({ readOnly: !!sipConfig.readOnly });
+        }
+
+        clearHandshake() {
+            clearTimeout(this.handshake?.timer);
+            this.handshake = null;
+        }
+
+        applySessionOptions(options) {
+            if (this.handshake && this.hasSession && options.resumed !== true) {
+                if (!this.webterm.isEngine) this.webterm.reset();
+                this.pointer?.reset();
+                this.copyKeyCode = null;
+            }
+            this.readOnly = options.readOnly || false;
+            this.webterm.setOptions({
+                input: { chunkBytes: INPUT_CHUNK_SIZE, readOnly: this.readOnly },
+            });
+            if (!this.handshake) return;
+            this.hasSession = true;
+            const { name, status, text } = this.handshake;
+            this.clearHandshake();
             this.connected = true;
             this.openedOnce = true;
             this.currentTransport = name;
             this.updateStatus(status, text);
-            this.sendResize();
             this.startPing();
             sipEmit('connect', { transport: name });
         }
@@ -2001,11 +2051,13 @@
 
             switch (data[0]) {
                 case MSG_OUTPUT:
+                    if (this.handshake && data.length > 1) this.startWithoutOptions();
                     // webterm batches these to one write per animation frame.
                     if (data.length > 1) this.webterm.write(data.subarray(1));
                     break;
 
                 case MSG_CLOSE:
+                    this.clearHandshake();
                     this.webterm.write('\r\n\x1b[33m[Session ended. Refresh to start new session.]\x1b[0m\r\n');
                     // The session is over, so the connection must not come
                     // back on its own. Closing it now also frees the server's
@@ -2027,7 +2079,8 @@
                 case MSG_OPTIONS:
                     try {
                         const options = JSON.parse(this.decoder.decode(data.subarray(1)));
-                        this.readOnly = options.readOnly || false;
+                        if (!options || typeof options !== 'object' || Array.isArray(options)) return;
+                        this.applySessionOptions(options);
                         this.applyAppearance(options.appearance);
                         if (options.maxCols || options.maxRows || options.maxCells) {
                             this.sizeCaps = {
@@ -2037,20 +2090,8 @@
                             };
                             // Shrinks the grid now if it is over the caps.
                             // The resize event then tells the server.
-                            this.webterm.fit();
+                            this.webterm.fit?.();
                         }
-                        // Options arrive once per session, so this is where a
-                        // reconnect starts over. A browser that comes back to
-                        // a new PTY must not keep the shape the old one set:
-                        // the program that set it is gone and nothing will
-                        // ever pop it.
-                        if (this.pointer) this.pointer.reset();
-                        // Read-only is enforced inside webterm, so keystrokes,
-                        // mouse reports and kitty protocol replies alike stop
-                        // at the source rather than being filtered per path.
-                        this.webterm.setOptions({
-                            input: { chunkBytes: INPUT_CHUNK_SIZE, readOnly: this.readOnly },
-                        });
                         if (this.readOnly) this.updateStatus('connected', 'Connected (Read-Only)');
                     } catch (e) {}
                     break;
@@ -2076,6 +2117,7 @@
         }
 
         handleDisconnect() {
+            this.clearHandshake();
             const wasConnected = this.connected;
             this.connected = false;
 

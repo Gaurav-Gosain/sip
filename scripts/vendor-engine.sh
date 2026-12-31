@@ -22,7 +22,12 @@ cp "$dst/webterm-compat.js" "$dst/engine-webterm.js" && rm "$dst/webterm-compat.
 root="$(cd "$(dirname "$0")/.." && pwd)"
 commit="$(git -C "$src" rev-parse HEAD)"
 {
-  printf '{\n  "repository": "https://github.com/Gaurav-Gosain/webterm",\n  "path": "engine",\n  "commit": "%s",\n  "files": {\n' "$commit"
+  printf '{\n  "repository": "https://github.com/Gaurav-Gosain/webterm",\n  "path": "engine",\n  "commit": "%s",\n' "$commit"
+  if ! git -C "$src" diff --quiet HEAD -- src; then
+    diffhash=$(git -C "$src" diff --no-ext-diff --no-color HEAD -- src | sha256sum | cut -d' ' -f1)
+    printf '  "sourceDiff": "%s",\n' "$diffhash"
+  fi
+  printf '  "files": {\n'
   first=1
   for f in $(cd "$dst" && ls | sort); do
     [ "$first" = 1 ] || printf ',\n'

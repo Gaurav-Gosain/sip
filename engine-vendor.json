@@ -2,8 +2,9 @@
   "repository": "https://github.com/Gaurav-Gosain/webterm",
   "path": "engine",
   "commit": "016f9ef5ab6a03873f7bb25d2d0d6bdb99d61787",
+  "sourceDiff": "802f6e9a20f2a86d5a940a7bfb16ce280a529a2813a32d9f31208318b26cd312",
   "files": {
-    "client.js": "a0e5753c5ee5cccae31deab8583bb19ec7d21f00a8dea33debdaf950fe677469",
+    "client.js": "811f9bd126e8655f0f91d04bf275868b42fd8d8e11d42185ebefda674b3dfb63",
     "custom-glyphs.js": "06e433cf63f9ab18ae24201ed479dc7f165f5b1415422285e35804a20fcf6550",
     "engine.wasm": "e1105f6291520e37231a1956917bfc8a294822fce3f969a0eb15dcc89a865ca3",
     "engine-webterm.js": "a13f576f3144b7295b2f102485c433a21a1449b03fa540b0f6e604e5bb5da070",
@@ -13,6 +14,6 @@
     "NOTICE": "5306b73e05bd4df4c9c6d67cbf1b5d142bb159db501834cfbad12c67498947eb",
     "transport.js": "677dbdaf6a795891615c3d9eaffc9fc79a01e0a9d7ed78041995af13fd1999d7",
     "transports.js": "6d7a7a29f366acc1127df22425e540d1a3d439af75a4af615f0346a05ccec553",
-    "worker.js": "5141ea80e53b11f0478f0dd4a837dfdd2803fe72385de112fa8afb417c3a6f3a"
+    "worker.js": "7d947741d2aaabcec9dce61f3876e7c88a4156e58e75d6d83cabfdd888878381"
   }
 }

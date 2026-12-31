@@ -541,6 +541,9 @@ func (s *httpServer) renderIndex(data []byte) []byte {
 	if s.config.Renderer != "" {
 		cfg["renderer"] = s.config.Renderer
 	}
+	if s.config.ReadOnly {
+		cfg["readOnly"] = true
+	}
 	if s.config.CtrlVToProgram {
 		cfg["ctrlV"] = "program"
 	}

@@ -247,9 +247,9 @@ export class WorkerTerm {
    * Open sip's connection in a network worker: WebTransport first, then
    * WebSocket, reconnecting with backoff, as sip's xterm.js client does.
    * plan: { wsUrl, wtUrl, certHashUrl, wantsWebTransport, delayMs, factor,
-   * maxAttempts }. Output goes straight to the engine. onEvent gets
+   * maxAttempts, optionsTimeoutMs }. Output goes straight to the engine. onEvent gets
    * { ev: 'open', name } | { ev: 'retry', attempt, wait } | { ev: 'giveup' }
-   * | { ev: 'closed', error } | { ev: 'message', bytes } (any server message
+   * | { ev: 'closed', error } | { ev: 'nooptions' } | { ev: 'message', bytes } (any server message
    * other than output, type byte first), each after the output before it.
    * Terminal input then reaches onData, for the page to send with sipSend.
    * Resolves when the first connection opens; rejects when it fails.
@@ -260,7 +260,7 @@ export class WorkerTerm {
     const ch = new MessageChannel();
     const net = new Worker(this.opts.netWorkerUrl ?? new URL('./net-worker.js', import.meta.url), { type: 'module' });
     this.net = net;
-    this.worker.postMessage({ type: 'net', port: ch.port1, viaPage: true }, [ch.port1]);
+    this.worker.postMessage({ type: 'net', port: ch.port1, viaPage: true, optionsTimeoutMs: plan.optionsTimeoutMs }, [ch.port1]);
     return new Promise((resolve, reject) => {
       net.onmessage = ({ data: m }) => {
         if (m.type === 'result') return m.error ? reject(new Error(m.error)) : resolve(true);

@@ -79,6 +79,27 @@ for (const transport of ['websocket', 'webtransport']) {
       );
     });
 
+    test('the standalone transport receives options before output', async ({ page }) => {
+      await boot(page, transport);
+      const first = await page.evaluate(async kind => {
+        const { openTransport } = await import('/static/engine/transport.js');
+        const client = window.sipTerm;
+        const options = kind === 'webtransport' ? await client.connection.certOptions() : undefined;
+        const url = options ? client.connection.wtUrl : client.urls.wsUrl;
+        return new Promise((resolve, reject) => {
+          const connection = openTransport({ kind, url, options, protocol: 'sip' }, {
+            open: () => connection.resize(80, 24, 640, 432),
+            options: value => { resolve(value); connection.close(); },
+            output: () => { reject(new Error('Output arrived before options.')); connection.close(); },
+            closed: reject,
+          });
+          connection.ready.catch(reject);
+        });
+      }, transport);
+      expect(first.readOnly).toBe(false);
+      expect(first.maxCols).toBeGreaterThan(0);
+    });
+
     test('a dropped connection comes back once, as one new session', async ({ page }) => {
       await boot(page, transport);
       const first = await page.evaluate(() => window.sipTerm.connection.live());

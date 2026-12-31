@@ -61,13 +61,20 @@ func startShell(t *testing.T, cfg Config) string {
 // these tests use, so the probes dial there.
 func startShellOn(t *testing.T, cfg Config, resolver hostResolver) (*Server, string) {
 	t.Helper()
+	return startServerOn(t, cfg, resolver, func(ctx context.Context, srv *Server) error {
+		return srv.ServeCommand(ctx, "sh", nil, "")
+	})
+}
+
+func startServerOn(t *testing.T, cfg Config, resolver hostResolver, serve func(context.Context, *Server) error) (*Server, string) {
+	t.Helper()
 	port := freePortPair(t)
 	cfg.Port = port
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	srv := NewServer(cfg)
 	srv.resolver = resolver
-	go func() { done <- srv.ServeCommand(ctx, "sh", nil, "") }()
+	go func() { done <- serve(ctx, srv) }()
 	t.Cleanup(func() {
 		cancel()
 		select {

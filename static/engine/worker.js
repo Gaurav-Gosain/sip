@@ -5,7 +5,7 @@
 // issues one instanced draw. No cell ever becomes a JS object.
 
 import { KEYS } from './keys.js';
-import { openTransport } from './transport.js';
+import { MSG, openTransport } from './transport.js';
 
 const ATLAS_W = 2048, ATLAS_H = 1024;
 const F_DRAW = 1, F_ATLAS_RESET = 2, F_HELD = 4;
@@ -27,6 +27,7 @@ let fontFamily = 'monospace', fontPx = 14;
 let lastDraw = 0;
 let lastCur = [-1, -1, -1];
 let selecting = false, copyOnSelect = false, autoscrollTimer = 0, lastDrag = [0, 0];
+let sipPort = null, hasSipSession = false;
 let conn = null, net = null, readOnly = false, observe = false, pingTimer = 0;
 const encoder = new TextEncoder();
 let scheduled = false, rafId = 0, renders = 0, heldSince = 0;
@@ -1239,6 +1240,22 @@ async function applyFont(m) {
 
 function warmAscii() { const n = x.eng_warm_ascii(e); if (n) raster(n); }
 
+// Run the reset on the parser's queue. A round trip through the page
+// could erase the new program's first frame or let an old mode survive.
+function resetSession() {
+  selecting = false;
+  linkPress = null;
+  heldSince = 0;
+  setHover(null);
+  clearTimeout(searchTimer);
+  searchTimer = 0;
+  if (searchOpen) x.eng_search(e, 0);
+  searchOpen = false;
+  x.eng_reset(e);
+  postSelection();
+  afterOutput();
+}
+
 self.onmessage = async ({ data: m }) => {
   try {
     switch (m.type) {
@@ -1338,10 +1355,42 @@ self.onmessage = async ({ data: m }) => {
         // output here and our input there. With viaPage (sip's connection)
         // input and resizes go to the page, which frames and sends them.
         const port = m.port;
+        sipPort?.close();
+        sipPort = m.viaPage ? port : null;
+        let optionsTimer;
+        const cancelOptions = () => {
+          clearTimeout(optionsTimer);
+          optionsTimer = undefined;
+        };
+        const startSession = (options) => {
+          if (optionsTimer === undefined || port !== sipPort) return;
+          cancelOptions();
+          if (hasSipSession && options?.resumed !== true) resetSession();
+          hasSipSession = true;
+          if (!options) self.postMessage({ type: 'sipconn', ev: 'nooptions' });
+        };
         net = m.viaPage ? null : port;
         port.onmessage = ({ data: d }) => {
-          if (d.type === 'output') { writeBytes(d.bytes); port.postMessage({ type: 'ack' }); afterOutput(); }
-          else if (d.type === 'open') port.postMessage({ type: 'resize', cols, rows, widthPx: cols * cw, heightPx: rows * ch });
+          if (d.type === 'output') {
+            if (optionsTimer !== undefined) startSession();
+            writeBytes(d.bytes);
+            port.postMessage({ type: 'ack' });
+            afterOutput();
+          } else if (d.type === 'sipconn') {
+            if (d.ev === 'open') {
+              cancelOptions();
+              optionsTimer = setTimeout(startSession, m.optionsTimeoutMs ?? 3000);
+            } else if (d.ev === 'closed' || d.ev === 'giveup' || d.bytes?.[0] === MSG.CLOSE) {
+              cancelOptions();
+            } else if (optionsTimer !== undefined && d.bytes?.[0] === MSG.OPTIONS) {
+              let options;
+              try { options = JSON.parse(decoder.decode(d.bytes.subarray(1))); }
+              catch { return; }
+              if (!options || typeof options !== 'object' || Array.isArray(options)) return;
+              startSession(options);
+            }
+            self.postMessage(d);
+          } else if (d.type === 'open') port.postMessage({ type: 'resize', cols, rows, widthPx: cols * cw, heightPx: rows * ch });
           else if (d.type === 'options') { readOnly = !!d.options.readOnly; self.postMessage(d); }
           else self.postMessage(d); // title, closed
         };
