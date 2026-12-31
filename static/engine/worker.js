@@ -351,6 +351,7 @@ function watchContext(canvas) {
     images.clear();
     setupGL(canvas);
     x.eng_set_cell(e, cw, ch, ATLAS_W, ATLAS_H);
+    flushOut(true);
     warmAscii();
     draw(true);
     self.postMessage({ type: 'contextRestored' });
@@ -934,7 +935,7 @@ function writeBytes(bytes) {
     x.eng_write_input(e, n);
     if (off + n < bytes.length && performance.now() - lastDraw > FLOOD_FRAME_MS) {
       const d0 = performance.now();
-      flushOut();
+      flushOut(true);
       draw(false);
       drawMs += performance.now() - d0;
     }
@@ -1016,14 +1017,32 @@ function drainEvents() {
   x.eng_events_clear(e);
 }
 
-function flushOut() {
+const cssPx = (pixels) => Math.round(pixels / dpr);
+
+// Ghostty uses the backing cell for drawing and mouse coordinates. Convert
+// only its size replies, which can share a batch with other terminal replies.
+// Round the whole grid separately from a single cell at fractional DPRs.
+function cssSizeReplies(bytes) {
+  if (dpr === 1 || !bytes.includes(0x74)) return bytes;
+  const replies = decoder.decode(bytes);
+  const grid = `${rows * ch};${cols * cw}`;
+  const area = `${cssPx(rows * ch)};${cssPx(cols * cw)}`;
+  const css = replies
+    .replaceAll(`\x1b[4;${grid}t`, `\x1b[4;${area}t`)
+    .replaceAll(`\x1b[48;${rows};${cols};${grid}t`, `\x1b[48;${rows};${cols};${area}t`)
+    .replaceAll(`\x1b[6;${ch};${cw}t`, `\x1b[6;${cssPx(ch)};${cssPx(cw)}t`);
+  return css === replies ? bytes : encoder.encode(css);
+}
+
+function flushOut(replies = false) {
   drainEvents();
   const n = x.eng_out_len(e);
   if (!n) return;
   const p = x.eng_out(e);
-  const bytes = u8().slice(p, p + n);
+  const raw = u8().slice(p, p + n);
   x.eng_out_clear(e);
   if (readOnly) return;
+  const bytes = replies ? cssSizeReplies(raw) : raw;
   if (net) net.postMessage({ type: 'input', bytes }, [bytes.buffer]);
   else if (conn) conn.input(bytes);
   else self.postMessage({ type: 'data', bytes }, [bytes.buffer]);
@@ -1045,7 +1064,7 @@ function postSelection() {
 const SHAPES = ['default', 'context-menu', 'help', 'pointer', 'progress', 'wait', 'cell', 'crosshair', 'text', 'vertical-text', 'alias', 'copy', 'move', 'no-drop', 'not-allowed', 'grab', 'grabbing', 'all-scroll', 'col-resize', 'row-resize', 'n-resize', 'e-resize', 's-resize', 'w-resize', 'ne-resize', 'nw-resize', 'se-resize', 'sw-resize', 'ew-resize', 'ns-resize', 'nesw-resize', 'nwse-resize', 'zoom-in', 'zoom-out'];
 let lastShape = 0;
 function afterOutput() {
-  flushOut();
+  flushOut(true);
   searchAfterOutput();
   const shape = x.eng_mouse_shape(e);
   if (shape !== lastShape) { lastShape = shape; self.postMessage({ type: 'pointerShape', shape: shape ? SHAPES[shape] ?? 'default' : null }); }
@@ -1064,16 +1083,22 @@ function stage(text) {
   return n;
 }
 
+function reportGrid(connection, port) {
+  const widthPx = cssPx(cols * cw), heightPx = cssPx(rows * ch);
+  connection?.resize(cols, rows, widthPx, heightPx);
+  port?.postMessage({ type: 'resize', cols, rows, widthPx, heightPx });
+}
+
 function resizeGrid(c, r) {
   if (x.eng_resize(e, c, r)) return false;
   cols = c; rows = r;
+  flushOut(true);
   if (mode2d) {
     ctx2d.canvas.width = cols * cw;
     ctx2d.canvas.height = rows * ch;
     ctx2d.textBaseline = 'alphabetic';
     draw(true);
-    conn?.resize(cols, rows, cols * cw, rows * ch);
-    net?.postMessage({ type: 'resize', cols, rows, widthPx: cols * cw, heightPx: rows * ch });
+    reportGrid(conn, net);
     return true;
   }
   gl.canvas.width = cols * cw;
@@ -1084,8 +1109,7 @@ function resizeGrid(c, r) {
   gl.uniform1i(uni.u_cols, cols);
   gl.viewport(0, 0, cols * cw, rows * ch);
   draw(true);
-  conn?.resize(cols, rows, cols * cw, rows * ch);
-  net?.postMessage({ type: 'resize', cols, rows, widthPx: cols * cw, heightPx: rows * ch });
+  reportGrid(conn, net);
   return true;
 }
 
@@ -1198,6 +1222,7 @@ async function applyFont(m) {
   if (m.fonts) await loadFonts(m.fonts);
   measure();
   x.eng_set_cell(e, cw, ch, ATLAS_W, ATLAS_H);
+  flushOut(true);
   spr = x.eng_slots_per_row(e);
   slotRows = Math.floor(ATLAS_H / ch);
   stageCtx = new OffscreenCanvas(STAGE_COLS * 2 * cw, STAGE_ROWS * ch).getContext('2d', { willReadFrequently: true });
@@ -1342,7 +1367,7 @@ self.onmessage = async ({ data: m }) => {
           options: (o) => { readOnly = !!o.readOnly; self.postMessage({ type: 'options', options: o }); },
           closed: (err) => { clearInterval(pingTimer); self.postMessage({ type: 'closed', error: err ? String(err) : undefined }); },
           open: () => {
-            conn.resize(cols, rows, cols * cw, rows * ch);
+            reportGrid(conn, null);
             if (m.transport.pingMs) pingTimer = setInterval(() => conn.ping(), m.transport.pingMs);
           },
         });
@@ -1390,7 +1415,7 @@ self.onmessage = async ({ data: m }) => {
               startSession(options);
             }
             self.postMessage(d);
-          } else if (d.type === 'open') port.postMessage({ type: 'resize', cols, rows, widthPx: cols * cw, heightPx: rows * ch });
+          } else if (d.type === 'open') reportGrid(null, port);
           else if (d.type === 'options') { readOnly = !!d.options.readOnly; self.postMessage(d); }
           else self.postMessage(d); // title, closed
         };
