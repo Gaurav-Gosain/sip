@@ -2,6 +2,9 @@ module github.com/Gaurav-Gosain/sip
 
 go 1.26.0
 
+// v0.10.2 left out two fixes of v0.10.1. Use v0.10.3.
+retract v0.10.2
+
 require (
 	charm.land/bubbletea/v2 v2.0.8
 	charm.land/lipgloss/v2 v2.0.0-beta.3.0.20251114160003-3248589b24c9
