@@ -10,6 +10,16 @@ export function mods(ev) {
   return (ev.shiftKey ? SHIFT : 0) | (ev.ctrlKey ? CTRL : 0) | (ev.altKey ? ALT : 0) | (ev.metaKey ? SUPER : 0);
 }
 
+function isPasteChord(ev, ctrlV) {
+  if (ev.altKey) return false;
+  if (ev.code === 'Insert') return ev.shiftKey && !ev.ctrlKey && !ev.metaKey;
+  const key = (ev.key ?? '').toLowerCase();
+  const isV = key === 'v' || (!/^[a-z]$/.test(key) && ev.code === 'KeyV');
+  if (!isV) return false;
+  if (/Mac|iPhone|iPad|iPod/.test(navigator.platform)) return ev.metaKey && !ev.ctrlKey && !ev.shiftKey;
+  return ev.ctrlKey && !ev.metaKey && (ev.shiftKey || ctrlV !== 'program');
+}
+
 // The codepoint the key gives without shift, for the kitty protocol's
 // "unshifted key" field and for ctrl chords.
 function unshifted(ev, text) {
@@ -56,7 +66,7 @@ export function attachInput(host, canvas, post, opts = {}) {
     if (composing || ev.isComposing || ev.key === 'Process' || ev.key === 'Dead') return;
     if (opts.onKey && opts.onKey(ev) === false) return;
     // Paste shortcuts produce a paste event; leave them to the browser.
-    if ((ev.metaKey || (ev.ctrlKey && ev.shiftKey)) && ev.code === 'KeyV') return;
+    if (isPasteChord(ev, opts.ctrlV?.())) return;
     // Copy shortcuts with a selection produce a copy event. Without one,
     // ctrl+shift+c goes to the program like any other chord.
     if ((ev.metaKey || (ev.ctrlKey && ev.shiftKey)) && ev.code === 'KeyC' && state.selection) {

@@ -116,7 +116,7 @@ export class WorkerTerm {
       this.cw = m.cw; this.ch = m.ch; this.renderer = m.renderer;
       this.canvas.style.width = `${(this.cols * m.cw) / this.dpr}px`;
       this.canvas.style.height = `${(this.rows * m.ch) / this.dpr}px`;
-      if (this.opts.input !== false) this.input = attachInput(this.canvas.parentElement, this.canvas, (msg) => this.worker.postMessage(msg), { cell: () => ({ cw: this.cw / this.dpr, ch: this.ch / this.dpr }), onKey: (ev) => this.opts.onKey?.(ev), keyFilter: (ev) => (this.opts.keyFilter ? this.opts.keyFilter(ev) : ev), textFilter: (t) => (this.opts.textFilter ? this.opts.textFilter(t) : t), onTap: () => this.opts.onTap?.(), longPressMs: this.opts.longPressMs, slopPx: this.opts.slopPx, preeditStyle: { font: `${this.opts.fontSize ?? 14}px ${JSON.stringify(this.opts.fontFamily || 'monospace')}, monospace`, color: '#fff', background: 'rgba(0,0,0,0.8)' } });
+      if (this.opts.input !== false) this.input = attachInput(this.canvas.parentElement, this.canvas, (msg) => this.worker.postMessage(msg), { ctrlV: this.opts.ctrlV, cell: () => ({ cw: this.cw / this.dpr, ch: this.ch / this.dpr }), onKey: (ev) => this.opts.onKey?.(ev), keyFilter: (ev) => (this.opts.keyFilter ? this.opts.keyFilter(ev) : ev), textFilter: (t) => (this.opts.textFilter ? this.opts.textFilter(t) : t), onTap: () => this.opts.onTap?.(), longPressMs: this.opts.longPressMs, slopPx: this.opts.slopPx, preeditStyle: { font: `${this.opts.fontSize ?? 14}px ${JSON.stringify(this.opts.fontFamily || 'monospace')}, monospace`, color: '#fff', background: 'rgba(0,0,0,0.8)' } });
       this.readyResolve();
     } else if (m.type === 'written') {
       for (const id of m.ids) { const p = this.pending.get(id); this.pending.delete(id); p?.resolve(); }

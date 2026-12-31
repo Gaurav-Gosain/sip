@@ -69,6 +69,7 @@ export class EngineWebTerm {
       onBell: () => this.emit('bell'),
       // webterm's keyboard.onKeyEvent and xterm's custom key handler both get
       // a say before the engine encodes a key; false keeps it from the program.
+      ctrlV: () => this.options.keyboard?.ctrlV,
       onKey: (ev) => {
         const kb = this.options.keyboard?.onKeyEvent;
         if (kb && kb(ev) === false) return false;
