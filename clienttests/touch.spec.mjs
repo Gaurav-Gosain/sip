@@ -120,6 +120,11 @@ function keyboardState(page) {
   }));
 }
 
+/** 'none' while a tap must not raise the software keyboard. */
+function inputMode(page) {
+  return page.evaluate(() => window.sipTerm.webterm.xterm.textarea.inputMode);
+}
+
 /** The centre of the key bar's hide key, in viewport pixels. */
 async function hideKey(page) {
   return page.evaluate(() => {
@@ -264,10 +269,16 @@ test.describe('touch on the terminal', () => {
     await clearWire(page);
     await tapAt(page, await screenCentre(page));
     expect(sgrReports(await wireText(page))).toHaveLength(2);
-    expect(await keyboardState(page)).toEqual({ focused: false, open: false });
+    expect(await keyboardState(page)).toEqual({ focused: true, open: false });
+    expect(await inputMode(page), 'the tap would raise the keyboard').toBe('none');
+
+    await clearWire(page);
+    await page.keyboard.type('ab');
+    expect(await wireText(page), 'an attached keyboard no longer types').toContain('ab');
 
     await tapAt(page, await abcKey(page));
     expect(await keyboardState(page)).toEqual({ focused: true, open: true });
+    expect(await inputMode(page), 'the abc key cannot raise the keyboard').toBe('');
   });
 
   test('in a shell, a tap raises the software keyboard', async ({ page }) => {

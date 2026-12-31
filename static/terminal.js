@@ -2437,10 +2437,11 @@
          * Holding the focus is not enough when the textarea already has it.
          * The page focuses it on load, and Android Back hides the keyboard
          * without a blur. Chrome on Android raises the keyboard after any tap
-         * while an editable element has focus, so a touch that should not
-         * raise it first takes the focus off, unless the keyboard is already
-         * up. That puts the first tap after load under the same rule as every
-         * tap after the abc key.
+         * while an editable element has focus, unless its inputmode is none.
+         * So a touch that should not raise the keyboard sets that first. The
+         * focus stays, and an attached keyboard still types here. Everything
+         * that raises the keyboard takes the focus off and puts it back, so
+         * the blur is where inputmode goes back to normal.
          */
         holdTouchFocus(screen, mode) {
             const ta = this.webterm && this.webterm.xterm && this.webterm.xterm.textarea;
@@ -2448,8 +2449,9 @@
             screen.addEventListener('touchstart', () => {
                 const m = this.mobile;
                 if (!m || !m.enabled || m.kbOpen || document.activeElement !== ta) return;
-                if (!this.tapRaisesKeyboard(mode)) ta.blur();
+                if (!this.tapRaisesKeyboard(mode)) ta.inputMode = 'none';
             }, { capture: true, passive: true });
+            ta.addEventListener('blur', () => { ta.inputMode = ''; });
             let held = false;
             const release = () => { if (held) { held = false; delete ta.focus; } };
             window.addEventListener('mousedown', (ev) => {
